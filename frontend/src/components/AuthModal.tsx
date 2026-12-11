@@ -1,0 +1,353 @@
+import React, { useState } from 'react';
+import { ShieldCheck, Phone, Lock, Building2, User, CheckCircle2, AlertCircle } from 'lucide-react';
+import { apiRequest, setAccessToken } from '../services/api';
+import { AuthUser, ServiceCategory } from '../types';
+
+interface Props {
+  categories: ServiceCategory[];
+  onAuthenticated: (user: AuthUser) => void;
+  onClose: () => void;
+}
+
+export const AuthModal: React.FC<Props> = ({ categories, onAuthenticated, onClose }) => {
+  const [mode, setMode] = useState<'LOGIN' | 'REGISTER_CUSTOMER' | 'REGISTER_PROVIDER'>('LOGIN');
+  const [step, setStep] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('+91');
+  const [otpCode, setOtpCode] = useState('');
+  const [city, setCity] = useState('Ahmedabad');
+  const [state, setState] = useState('Gujarat');
+  const [pincode, setPincode] = useState('380009');
+
+  const [businessName, setBusinessName] = useState('');
+  const [businessType, setBusinessType] = useState('Sole Proprietorship');
+  const [description, setDescription] = useState('');
+  const [yearsExperience, setYearsExperience] = useState(3);
+  const [gstin, setGstin] = useState('');
+  const [addressLine, setAddressLine] = useState('');
+  const [serviceAreas, setServiceAreas] = useState('Ahmedabad, Gandhinagar');
+  const [selectedCategoryId, setSelectedCategoryId] = useState(categories[0]?.id || '');
+  const [serviceTitle, setServiceTitle] = useState('');
+  const [serviceDesc, setServiceDesc] = useState('');
+  const [basePrice, setBasePrice] = useState(499);
+
+  async function handleSendOtp() {
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ devOtp?: string }>('/auth/otp/send', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: phone.trim(), purpose: 'REGISTRATION' }),
+      });
+      setInfo(
+        res.data?.devOtp
+          ? `OTP dispatched to ${phone}. (Dev Sandbox OTP: ${res.data.devOtp})`
+          : `6-digit OTP sent via SMS to ${phone}`
+      );
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ accessToken: string; user: AuthUser }>('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ identifier, password }),
+      });
+      setAccessToken(res.data.accessToken);
+      onAuthenticated(res.data.user);
+      onClose();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleCustomerRegister(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ accessToken: string; user: AuthUser }>('/auth/register/customer', {
+        method: 'POST',
+        body: JSON.stringify({
+          fullName,
+          email,
+          phone: phone.trim(),
+          password,
+          city,
+          state,
+          pincode,
+          otpCode,
+        }),
+      });
+      setAccessToken(res.data.accessToken);
+      onAuthenticated(res.data.user);
+      onClose();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleProviderRegister(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const catId = selectedCategoryId || categories[0]?.id;
+      const res = await apiRequest<{ accessToken: string; user: AuthUser }>('/auth/register/provider', {
+        method: 'POST',
+        body: JSON.stringify({
+          fullName,
+          email,
+          phone: phone.trim(),
+          password,
+          otpCode,
+          businessName,
+          businessType,
+          description,
+          yearsExperience: Number(yearsExperience),
+          employeeCount: 1,
+          gstin: gstin || undefined,
+          city,
+          state,
+          pincode,
+          addressLine,
+          serviceAreas: serviceAreas.split(',').map((s) => s.trim()).filter(Boolean),
+          workingDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+          initialServices: [
+            {
+              categoryId: catId,
+              title: serviceTitle,
+              description: serviceDesc,
+              pricingType: 'STARTING_FROM',
+              basePrice: Number(basePrice),
+              durationMinutes: 60,
+              materialsIncluded: false,
+            },
+          ],
+        }),
+      });
+      setAccessToken(res.data.accessToken);
+      onAuthenticated(res.data.user);
+      onClose();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between border-b pb-4">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-6 w-6 text-blue-700" />
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">SevaSetu Account Access</h2>
+              <p className="text-xs text-slate-500">Customer, Service Provider & Admin Authentication</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="rounded-lg px-2.5 py-1 text-sm font-medium text-slate-500 hover:bg-slate-100">
+            ✕
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+          <button
+            type="button"
+            onClick={() => { setMode('LOGIN'); setError(null); }}
+            className={`rounded-lg py-2 transition ${mode === 'LOGIN' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600'}`}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => { setMode('REGISTER_CUSTOMER'); setError(null); }}
+            className={`rounded-lg py-2 transition ${mode === 'REGISTER_CUSTOMER' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600'}`}
+          >
+            Customer Sign Up
+          </button>
+          <button
+            type="button"
+            onClick={() => { setMode('REGISTER_PROVIDER'); setStep(1); setError(null); }}
+            className={`rounded-lg py-2 transition ${mode === 'REGISTER_PROVIDER' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600'}`}
+          >
+            Partner Sign Up
+          </button>
+        </div>
+
+        {error && (
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+        {info && (
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{info}</span>
+          </div>
+        )}
+
+        {mode === 'LOGIN' && (
+          <form onSubmit={handleLogin} className="mt-4 space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Email or Indian Mobile (+91...)</label>
+              <div className="relative mt-1">
+                <User className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <input
+                  required
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  placeholder="e.g. user@example.com or +919876543210"
+                  className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700">Password</label>
+              <div className="relative mt-1">
+                <Lock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <input
+                  required
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+            </div>
+            <button
+              disabled={loading}
+              type="submit"
+              className="w-full rounded-xl bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+            >
+              {loading ? 'Authenticating...' : 'Secure Login'}
+            </button>
+          </form>
+        )}
+
+        {mode === 'REGISTER_CUSTOMER' && (
+          <form onSubmit={handleCustomerRegister} className="mt-4 space-y-3">
+            <input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full Name" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email Address" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <Phone className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+919876543210" className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm" />
+              </div>
+              <button type="button" onClick={handleSendOtp} className="rounded-xl bg-orange-500 px-3 py-2 text-xs font-semibold text-white hover:bg-orange-600">
+                Send OTP
+              </button>
+            </div>
+            <input required maxLength={6} value={otpCode} onChange={(e) => setOtpCode(e.target.value)} placeholder="Enter 6-digit OTP" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <div className="grid grid-cols-3 gap-2">
+              <input required value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+              <input required value={state} onChange={(e) => setState(e.target.value)} placeholder="State" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+              <input required value={pincode} onChange={(e) => setPincode(e.target.value)} placeholder="PIN (6 digits)" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Create Password (min 8 chars)" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+            <button disabled={loading} type="submit" className="w-full rounded-xl bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800">
+              {loading ? 'Creating Account...' : 'Register Customer Account'}
+            </button>
+          </form>
+        )}
+
+        {mode === 'REGISTER_PROVIDER' && (
+          <form onSubmit={handleProviderRegister} className="mt-4 space-y-3">
+            <div className="flex items-center justify-between text-xs font-semibold text-blue-700">
+              <span>Step {step} of 3: {step === 1 ? 'Owner & OTP' : step === 2 ? 'Business & GSTIN' : 'Initial Service Catalogue'}</span>
+              <Building2 className="h-4 w-4" />
+            </div>
+
+            {step === 1 && (
+              <>
+                <input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Proprietor / Contact Full Name" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Business Email" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <div className="flex gap-2">
+                  <input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+919876543210" className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                  <button type="button" onClick={handleSendOtp} className="rounded-xl bg-orange-500 px-3 py-2 text-xs font-semibold text-white">Send OTP</button>
+                </div>
+                <input required maxLength={6} value={otpCode} onChange={(e) => setOtpCode(e.target.value)} placeholder="6-digit Mobile OTP" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (min 8 chars)" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <button type="button" onClick={() => setStep(2)} className="w-full rounded-xl bg-blue-700 py-2.5 text-sm font-semibold text-white">
+                  Next: Business Profile →
+                </button>
+              </>
+            )}
+
+            {step === 2 && (
+              <>
+                <input required value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="Registered Business Name" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <div className="grid grid-cols-2 gap-2">
+                  <select value={businessType} onChange={(e) => setBusinessType(e.target.value)} className="rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                    <option>Individual Professional</option>
+                    <option>Sole Proprietorship</option>
+                    <option>Partnership</option>
+                    <option>Private Limited</option>
+                    <option>Service Agency</option>
+                  </select>
+                  <input type="number" min={0} value={yearsExperience} onChange={(e) => setYearsExperience(Number(e.target.value))} placeholder="Years Exp." className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                </div>
+                <input value={gstin} onChange={(e) => setGstin(e.target.value)} placeholder="GSTIN (Optional, e.g. 24AABCS1429B1Z5)" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <textarea required value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe your business expertise..." rows={2} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <input required value={addressLine} onChange={(e) => setAddressLine(e.target.value)} placeholder="Shop / Office Street Address" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <div className="grid grid-cols-3 gap-2">
+                  <input required value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                  <input required value={state} onChange={(e) => setState(e.target.value)} placeholder="State" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                  <input required value={pincode} onChange={(e) => setPincode(e.target.value)} placeholder="PIN Code" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                </div>
+                <input required value={serviceAreas} onChange={(e) => setServiceAreas(e.target.value)} placeholder="Service Localities (comma-separated)" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setStep(1)} className="w-1/3 rounded-xl border border-slate-300 py-2 text-sm font-semibold">← Back</button>
+                  <button type="button" onClick={() => setStep(3)} className="w-2/3 rounded-xl bg-blue-700 py-2 text-sm font-semibold text-white">Next: Add Service →</button>
+                </div>
+              </>
+            )}
+
+            {step === 3 && (
+              <>
+                <select value={selectedCategoryId} onChange={(e) => setSelectedCategoryId(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+                <input required value={serviceTitle} onChange={(e) => setServiceTitle(e.target.value)} placeholder="Primary Service Title (e.g. Pipe Leakage Repair)" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <textarea required value={serviceDesc} onChange={(e) => setServiceDesc(e.target.value)} placeholder="Service scope, inclusions & warranty..." rows={2} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Starting Price (INR ₹)</label>
+                  <input required type="number" min={0} value={basePrice} onChange={(e) => setBasePrice(Number(e.target.value))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setStep(2)} className="w-1/3 rounded-xl border border-slate-300 py-2 text-sm font-semibold">← Back</button>
+                  <button disabled={loading} type="submit" className="w-2/3 rounded-xl bg-blue-700 py-2.5 text-sm font-semibold text-white">
+                    {loading ? 'Submitting...' : 'Submit for Admin Verification'}
+                  </button>
+                </div>
+              </>
+            )}
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};

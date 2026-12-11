@@ -1,0 +1,27 @@
+version: '3.9'
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: sevasetu_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_STRONG_PASSWORD}
+      POSTGRES_DB: sevasetu_prod
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  backend:
+    build:
+      context: ./backend
+    restart: always
+    env_file:
+      - .env
+    ports:
+      - '5000:5000'
+    depends_on:
+      - postgres
+
+volumes:
+  pgdata:

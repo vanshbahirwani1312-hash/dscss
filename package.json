@@ -1,0 +1,21 @@
+{
+  "name": "sevasetu-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SevaSetu - Complete Indian Service Marketplace & Business Ecosystem",
+  "scripts": {
+    "install:all": "npm install && npm --prefix backend install && npm --prefix frontend install && npm --prefix mobile install",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:frontend": "npm --prefix frontend run build",
+    "build:backend": "npm --prefix backend run build",
+    "db:generate": "npm --prefix backend run prisma:generate",
+    "db:migrate": "npm --prefix backend run prisma:migrate",
+    "db:seed": "npm --prefix backend run prisma:seed",
+    "test:backend": "npm --prefix backend test",
+    "mobile:sync": "npm --prefix frontend run build && npm --prefix mobile run cap:sync"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

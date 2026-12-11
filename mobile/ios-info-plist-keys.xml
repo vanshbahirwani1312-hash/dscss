@@ -1,0 +1,7 @@
+<!-- Add inside mobile/ios/App/App/Info.plist -->
+<key>NSCameraUsageDescription</key>
+<string>SevaSetu uses the camera to capture before-and-after Proof of Work photos and KYC documents.</string>
+<key>NSPhotoLibraryUsageDescription</key>
+<string>SevaSetu accesses your photo library to upload service portfolio and Proof of Work images.</string>
+<key>NSLocationWhenInUseUsageDescription</key>
+<string>SevaSetu uses your location to discover verified Indian service professionals near your address.</string>

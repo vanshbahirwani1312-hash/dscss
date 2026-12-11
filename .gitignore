@@ -1,0 +1,13 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+.env.production
+*.log
+.DS_Store
+backend/uploads/*
+!backend/uploads/.gitkeep
+mobile/android/app/build/
+mobile/ios/App/build/
+coverage/
