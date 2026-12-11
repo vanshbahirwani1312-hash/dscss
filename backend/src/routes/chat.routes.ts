@@ -28,7 +28,28 @@ router.get('/conversations', authenticate, async (req, res, next) => {
       orderBy: { lastMessageAt: 'desc' },
     });
 
-    res.json({ success: true, data: conversations });
+    const userIds = Array.from(
+      new Set(conversations.flatMap((c) => [c.participantA, c.participantB]).filter(Boolean))
+    );
+    const users = userIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, fullName: true, role: true },
+        })
+      : [];
+    const userMap = new Map(users.map((u) => [u.id, u]));
+
+    const enriched = conversations.map((c) => {
+      const otherId = c.participantA === userId ? c.participantB : c.participantA;
+      return {
+        ...c,
+        participantAUser: userMap.get(c.participantA) || null,
+        participantBUser: userMap.get(c.participantB) || null,
+        otherParticipant: userMap.get(otherId) || null,
+      };
+    });
+
+    res.json({ success: true, data: enriched });
   } catch (err) {
     next(err);
   }

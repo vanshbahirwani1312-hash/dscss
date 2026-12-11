@@ -19,4 +19,6 @@ export const env = {
   SMS_PROVIDER: process.env.SMS_PROVIDER || 'console',
   MSG91_AUTH_KEY: process.env.MSG91_AUTH_KEY || '',
   MSG91_TEMPLATE_ID: process.env.MSG91_TEMPLATE_ID || '',
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
+  OPENAI_API_KEY: process.env.OPENAI_API_KEY || '',
 };

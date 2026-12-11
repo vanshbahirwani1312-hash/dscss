@@ -56,6 +56,7 @@ router.get('/services', async (req, res, next) => {
         provider: {
           select: {
             id: true,
+            userId: true,
             businessName: true,
             city: true,
             state: true,
@@ -133,8 +134,8 @@ router.post('/provider/my-services', authenticate, authorize(UserRole.PROVIDER),
 
     const schema = z.object({
       categoryId: z.string().uuid(),
-      title: z.string().min(3).max(150),
-      description: z.string().min(10),
+      title: z.string().trim().min(3).max(150),
+      description: z.string().trim().min(5),
       pricingType: z.enum([
         'FIXED',
         'STARTING_FROM',
@@ -146,9 +147,9 @@ router.post('/provider/my-services', authenticate, authorize(UserRole.PROVIDER),
         'INSPECTION_FEE',
         'CUSTOM_QUOTATION',
       ]),
-      basePrice: z.number().nonnegative(),
-      visitCharge: z.number().nonnegative().default(0),
-      durationMinutes: z.number().int().positive().default(60),
+      basePrice: z.coerce.number().nonnegative(),
+      visitCharge: z.coerce.number().nonnegative().default(0),
+      durationMinutes: z.coerce.number().int().positive().default(60),
       materialsIncluded: z.boolean().default(false),
       termsConditions: z.string().optional(),
       imageUrl: z.string().optional(),
@@ -229,10 +230,24 @@ router.patch('/provider/my-services/:id', authenticate, authorize(UserRole.PROVI
     if (!existing) throw new AppError('Service listing not found', 404);
 
     const schema = z.object({
-      title: z.string().min(3).optional(),
-      description: z.string().min(10).optional(),
-      basePrice: z.number().nonnegative().optional(),
-      durationMinutes: z.number().int().positive().optional(),
+      categoryId: z.string().uuid().optional(),
+      title: z.string().trim().min(3).optional(),
+      description: z.string().trim().min(5).optional(),
+      pricingType: z
+        .enum([
+          'FIXED',
+          'STARTING_FROM',
+          'PER_HOUR',
+          'PER_VISIT',
+          'PER_SQFT',
+          'PER_UNIT',
+          'PER_ITEM',
+          'INSPECTION_FEE',
+          'CUSTOM_QUOTATION',
+        ])
+        .optional(),
+      basePrice: z.coerce.number().nonnegative().optional(),
+      durationMinutes: z.coerce.number().int().positive().optional(),
       isActive: z.boolean().optional(),
     });
     const updates = schema.parse(req.body);
@@ -240,6 +255,7 @@ router.patch('/provider/my-services/:id', authenticate, authorize(UserRole.PROVI
     const updated = await prisma.providerService.update({
       where: { id: existing.id },
       data: updates,
+      include: { category: true },
     });
 
     res.json({ success: true, data: updated });

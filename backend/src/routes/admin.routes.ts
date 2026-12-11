@@ -157,6 +157,29 @@ router.patch('/providers/:id/approval', async (req, res, next) => {
   }
 });
 
+router.get('/provider-services', async (_req, res, next) => {
+  try {
+    const services = await prisma.providerService.findMany({
+      include: {
+        category: { select: { id: true, name: true } },
+        provider: {
+          select: {
+            id: true,
+            businessName: true,
+            city: true,
+            approvalStatus: true,
+            user: { select: { fullName: true, phone: true } },
+          },
+        },
+      },
+      orderBy: [{ isApproved: 'asc' }, { createdAt: 'desc' }],
+    });
+    res.json({ success: true, data: services });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.patch('/provider-services/:id', async (req, res, next) => {
   try {
     const schema = z.object({
@@ -167,8 +190,41 @@ router.patch('/provider-services/:id', async (req, res, next) => {
     const updated = await prisma.providerService.update({
       where: { id: req.params.id },
       data: updates,
+      include: { provider: true },
     });
+
+    await createNotification({
+      userId: updated.provider.userId,
+      type: updates.isApproved ? 'SERVICE_APPROVED' : 'SERVICE_REJECTED',
+      title: updates.isApproved ? `Service Approved: ${updated.title}` : `Service Updated: ${updated.title}`,
+      description: updates.isApproved
+        ? `Your listing "${updated.title}" is now approved and live in SevaSetu Marketplace.`
+        : `Your listing "${updated.title}" was marked ${updates.isActive === false ? 'rejected/hidden' : 'pending'} by Admin.`,
+      entityType: 'PROVIDER_SERVICE',
+      entityId: updated.id,
+    });
+
+    await logAudit({
+      actorId: req.user!.userId,
+      actorRole: req.user!.role,
+      action: updates.isApproved ? 'SERVICE_APPROVED' : 'SERVICE_REJECTED',
+      targetType: 'PROVIDER_SERVICE',
+      targetId: updated.id,
+      details: updates,
+    });
+
     res.json({ success: true, data: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/categories', async (_req, res, next) => {
+  try {
+    const categories = await prisma.serviceCategory.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
+    res.json({ success: true, data: categories });
   } catch (err) {
     next(err);
   }
@@ -177,14 +233,56 @@ router.patch('/provider-services/:id', async (req, res, next) => {
 router.post('/categories', async (req, res, next) => {
   try {
     const schema = z.object({
-      name: z.string().min(2),
-      slug: z.string().min(2),
-      description: z.string().optional(),
-      icon: z.string().optional(),
+      name: z.string().trim().min(2),
+      slug: z.string().trim().optional(),
+      description: z.string().trim().optional(),
+      icon: z.string().trim().optional(),
     });
     const data = schema.parse(req.body);
-    const cat = await prisma.serviceCategory.create({ data });
+    const slug = (
+      data.slug && data.slug.length >= 2
+        ? data.slug
+        : data.name
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/(^-|-$)/g, '')
+    ).toLowerCase();
+
+    const existing = await prisma.serviceCategory.findFirst({
+      where: { OR: [{ slug }, { name: { equals: data.name, mode: 'insensitive' } }] },
+    });
+    if (existing) {
+      throw new AppError('A category with this name or slug already exists.', 409);
+    }
+
+    const cat = await prisma.serviceCategory.create({
+      data: {
+        name: data.name,
+        slug,
+        description: data.description || null,
+        icon: data.icon || 'wrench',
+        isActive: true,
+      },
+    });
     res.status(201).json({ success: true, data: cat });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/categories/:id', async (req, res, next) => {
+  try {
+    const schema = z.object({
+      name: z.string().trim().min(2).optional(),
+      description: z.string().trim().optional(),
+      isActive: z.boolean().optional(),
+    });
+    const updates = schema.parse(req.body);
+    const updated = await prisma.serviceCategory.update({
+      where: { id: req.params.id },
+      data: updates,
+    });
+    res.json({ success: true, data: updated });
   } catch (err) {
     next(err);
   }
@@ -206,9 +304,9 @@ router.put('/commission-policies', authorize(UserRole.SUPER_ADMIN), async (req, 
     const schema = z.object({
       categoryId: z.string().uuid().nullable().optional(),
       mode: z.enum(['PROVIDER_PERCENT', 'CUSTOMER_FEE', 'BOTH', 'FIXED_FEE']),
-      providerPercent: z.number().min(0).max(50),
-      customerPlatformFee: z.number().min(0).max(5000),
-      fixedFee: z.number().min(0).max(10000).default(0),
+      providerPercent: z.coerce.number().min(0).max(50),
+      customerPlatformFee: z.coerce.number().min(0).max(5000),
+      fixedFee: z.coerce.number().min(0).max(10000).default(0),
     });
     const d = schema.parse(req.body);
 

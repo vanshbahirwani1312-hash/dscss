@@ -207,8 +207,8 @@ router.get('/', authenticate, async (req, res, next) => {
       where: whereClause,
       include: {
         providerService: { select: { id: true, title: true, pricingType: true } },
-        provider: { select: { id: true, businessName: true, city: true, gstin: true } },
-        customer: { include: { user: { select: { fullName: true, phone: true, email: true } } } },
+        provider: { select: { id: true, userId: true, businessName: true, city: true, gstin: true } },
+        customer: { include: { user: { select: { id: true, fullName: true, phone: true, email: true } } } },
         invoice: true,
         proofOfWork: true,
         review: true,
@@ -457,10 +457,10 @@ router.post('/quotations/request', authenticate, authorize(UserRole.CUSTOMER), a
 
     const schema = z.object({
       providerId: z.string().uuid(),
-      serviceTitle: z.string().min(2),
-      workDescription: z.string().min(10),
-      serviceAddress: z.string().min(5),
-      preferredDate: z.string().min(6),
+      serviceTitle: z.string().trim().min(2),
+      workDescription: z.string().trim().min(5, 'Please describe the work needed (min 5 characters)'),
+      serviceAddress: z.string().trim().min(5, 'Please enter your service address (min 5 characters)'),
+      preferredDate: z.string().trim().min(6),
     });
     const data = schema.parse(req.body);
 
@@ -511,8 +511,8 @@ router.get('/quotations', authenticate, async (req, res, next) => {
     const list = await prisma.quotation.findMany({
       where: whereClause,
       include: {
-        customer: { include: { user: { select: { fullName: true, phone: true } } } },
-        provider: { select: { id: true, businessName: true, city: true } },
+        customer: { include: { user: { select: { id: true, fullName: true, phone: true } } } },
+        provider: { select: { id: true, userId: true, businessName: true, city: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -534,10 +534,10 @@ router.patch('/quotations/:id/send', authenticate, authorize(UserRole.PROVIDER),
     }
 
     const schema = z.object({
-      labourCharge: z.number().nonnegative(),
-      materialCharge: z.number().nonnegative().default(0),
-      additionalCharge: z.number().nonnegative().default(0),
-      discount: z.number().nonnegative().default(0),
+      labourCharge: z.coerce.number().nonnegative(),
+      materialCharge: z.coerce.number().nonnegative().default(0),
+      additionalCharge: z.coerce.number().nonnegative().default(0),
+      discount: z.coerce.number().nonnegative().default(0),
       estimatedDuration: z.string().optional(),
       validUntil: z.string().optional(),
       terms: z.string().optional(),

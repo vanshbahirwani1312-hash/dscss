@@ -33,7 +33,20 @@ export interface ServiceCategory {
   name: string;
   slug: string;
   description?: string;
+  icon?: string;
+  isActive?: boolean;
   services?: { id: string; name: string; suggestedPrice: string; pricingType: string }[];
+}
+
+export interface CommissionPolicyItem {
+  id: string;
+  categoryId?: string | null;
+  category?: { id: string; name: string } | null;
+  mode: 'PROVIDER_PERCENT' | 'CUSTOMER_FEE' | 'BOTH' | 'FIXED_FEE';
+  providerPercent: string;
+  customerPlatformFee: string;
+  fixedFee: string;
+  isActive: boolean;
 }
 
 export interface ProviderServiceItem {
@@ -80,8 +93,8 @@ export interface BookingItem {
   status: string;
   paymentStatus: string;
   providerService: { id: string; title: string };
-  provider: { id: string; businessName: string; city: string; gstin?: string };
-  customer: { user: { fullName: string; phone: string } };
+  provider: { id: string; userId?: string; businessName: string; city: string; gstin?: string };
+  customer: { user: { id?: string; fullName: string; phone: string } };
   invoice?: {
     id: string;
     invoiceNumber: string;
@@ -115,16 +128,20 @@ export interface QuotationItem {
   discount: string;
   gstAmount: string;
   totalAmount: string;
+  estimatedDuration?: string;
+  validUntil?: string;
+  terms?: string;
   customerModNote?: string;
   status: string;
-  customer: { user: { fullName: string; phone: string } };
-  provider: { id: string; businessName: string; city: string };
+  customer: { user: { id?: string; fullName: string; phone: string } };
+  provider: { id: string; userId?: string; businessName: string; city: string };
 }
 
 export interface ConversationItem {
   id: string;
   participantA: string;
   participantB: string;
+  otherParticipant?: { id: string; fullName: string; role: string } | null;
   subject?: string;
   lastMessageAt: string;
   booking?: { bookingCode: string; status: string };
