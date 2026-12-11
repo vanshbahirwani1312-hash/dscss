@@ -34,7 +34,13 @@ export async function apiRequest<T = any>(
   }));
 
   if (!res.ok || !json.success) {
-    throw new Error(json.message || `Request failed (${res.status})`);
+    const details =
+      Array.isArray(json.errors) && json.errors.length > 0
+        ? `: ${json.errors
+            .map((e: { field?: string; message: string }) => (e.field ? `${e.field} (${e.message})` : e.message))
+            .join(', ')}`
+        : '';
+    throw new Error((json.message || `Request failed (${res.status})`) + details);
   }
 
   return json;

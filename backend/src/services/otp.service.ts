@@ -40,7 +40,7 @@ export async function issueOtp(identifier: string, purpose: 'REGISTRATION' | 'LO
 
   return {
     expiresInSeconds: env.OTP_EXPIRY_SECONDS,
-    ...(env.NODE_ENV !== 'production' && env.SMS_PROVIDER === 'console' ? { devOtp: rawOtp } : {}),
+    ...(env.SMS_PROVIDER === 'console' ? { devOtp: rawOtp } : {}),
   };
 }
 

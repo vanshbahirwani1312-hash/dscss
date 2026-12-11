@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ShieldCheck, Phone, Lock, Building2, User, CheckCircle2, AlertCircle } from 'lucide-react';
 import { apiRequest, setAccessToken } from '../services/api';
 import { AuthUser, ServiceCategory } from '../types';
@@ -7,6 +7,16 @@ interface Props {
   categories: ServiceCategory[];
   onAuthenticated: (user: AuthUser) => void;
   onClose: () => void;
+}
+
+const INDIAN_PHONE_REGEX = /^\+91[6-9]\d{9}$/;
+
+function normalizeIndianPhone(input: string): string {
+  const cleaned = input.replace(/[\s()-]/g, '').trim();
+  if (/^[6-9]\d{9}$/.test(cleaned)) {
+    return `+91${cleaned}`;
+  }
+  return cleaned;
 }
 
 export const AuthModal: React.FC<Props> = ({ categories, onAuthenticated, onClose }) => {
@@ -38,18 +48,53 @@ export const AuthModal: React.FC<Props> = ({ categories, onAuthenticated, onClos
   const [serviceDesc, setServiceDesc] = useState('');
   const [basePrice, setBasePrice] = useState(499);
 
+  useEffect(() => {
+    if (!selectedCategoryId && categories[0]?.id) {
+      setSelectedCategoryId(categories[0].id);
+    }
+  }, [categories, selectedCategoryId]);
+
+  function validateStep1(): string | null {
+    if (fullName.trim().length < 2) return 'Full name must be at least 2 characters.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return 'Please enter a valid business email.';
+    const normPhone = normalizeIndianPhone(phone);
+    if (!INDIAN_PHONE_REGEX.test(normPhone)) return 'Enter a valid 10-digit Indian mobile number (e.g. +919876543210).';
+    if (otpCode.trim().length !== 6) return 'Please send and enter the 6-digit mobile OTP.';
+    if (password.length < 8) return 'Password must be at least 8 characters.';
+    return null;
+  }
+
+  function validateStep2(): string | null {
+    if (businessName.trim().length < 2) return 'Business name must be at least 2 characters.';
+    if (description.trim().length < 5) return 'Business description must be at least 5 characters.';
+    if (addressLine.trim().length < 5) return 'Shop / Office address must be at least 5 characters.';
+    if (city.trim().length < 2) return 'City must be at least 2 characters.';
+    if (state.trim().length < 2) return 'State must be at least 2 characters.';
+    if (!/^\d{6}$/.test(pincode.trim())) return 'PIN code must be 6 digits.';
+    const areas = serviceAreas.split(',').map((s) => s.trim()).filter(Boolean);
+    if (areas.length === 0) return 'Please enter at least one service locality.';
+    return null;
+  }
+
   async function handleSendOtp() {
     setError(null);
+    setInfo(null);
+    const normPhone = normalizeIndianPhone(phone);
+    if (!INDIAN_PHONE_REGEX.test(normPhone)) {
+      setError('Enter a valid 10-digit Indian mobile number (e.g. +919876543210) before requesting OTP.');
+      return;
+    }
+    setPhone(normPhone);
     setLoading(true);
     try {
       const res = await apiRequest<{ devOtp?: string }>('/auth/otp/send', {
         method: 'POST',
-        body: JSON.stringify({ identifier: phone.trim(), purpose: 'REGISTRATION' }),
+        body: JSON.stringify({ identifier: normPhone, purpose: 'REGISTRATION' }),
       });
       setInfo(
         res.data?.devOtp
-          ? `OTP dispatched to ${phone}. (Dev Sandbox OTP: ${res.data.devOtp})`
-          : `6-digit OTP sent via SMS to ${phone}`
+          ? `OTP dispatched to ${normPhone}. (Dev Sandbox OTP: ${res.data.devOtp})`
+          : `6-digit OTP sent via SMS to ${normPhone}`
       );
     } catch (e: any) {
       setError(e.message);
@@ -80,19 +125,24 @@ export const AuthModal: React.FC<Props> = ({ categories, onAuthenticated, onClos
   async function handleCustomerRegister(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    const normPhone = normalizeIndianPhone(phone);
+    if (!INDIAN_PHONE_REGEX.test(normPhone)) {
+      setError('Enter a valid 10-digit Indian mobile number (e.g. +919876543210).');
+      return;
+    }
     setLoading(true);
     try {
       const res = await apiRequest<{ accessToken: string; user: AuthUser }>('/auth/register/customer', {
         method: 'POST',
         body: JSON.stringify({
-          fullName,
-          email,
-          phone: phone.trim(),
+          fullName: fullName.trim(),
+          email: email.trim(),
+          phone: normPhone,
           password,
-          city,
-          state,
-          pincode,
-          otpCode,
+          city: city.trim(),
+          state: state.trim(),
+          pincode: pincode.trim(),
+          otpCode: otpCode.trim(),
         }),
       });
       setAccessToken(res.data.accessToken);
@@ -108,36 +158,61 @@ export const AuthModal: React.FC<Props> = ({ categories, onAuthenticated, onClos
   async function handleProviderRegister(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    const step1Err = validateStep1();
+    if (step1Err) {
+      setStep(1);
+      setError(step1Err);
+      return;
+    }
+    const step2Err = validateStep2();
+    if (step2Err) {
+      setStep(2);
+      setError(step2Err);
+      return;
+    }
+    const catId = selectedCategoryId || categories[0]?.id;
+    if (!catId) {
+      setError('Service categories are still loading. Please try again in a moment.');
+      return;
+    }
+    if (serviceTitle.trim().length < 2) {
+      setError('Service title must be at least 2 characters.');
+      return;
+    }
+    if (serviceDesc.trim().length < 5) {
+      setError('Service description must be at least 5 characters.');
+      return;
+    }
+    const normPhone = normalizeIndianPhone(phone);
     setLoading(true);
     try {
-      const catId = selectedCategoryId || categories[0]?.id;
       const res = await apiRequest<{ accessToken: string; user: AuthUser }>('/auth/register/provider', {
         method: 'POST',
         body: JSON.stringify({
-          fullName,
-          email,
-          phone: phone.trim(),
+          fullName: fullName.trim(),
+          email: email.trim(),
+          phone: normPhone,
           password,
-          otpCode,
-          businessName,
+          otpCode: otpCode.trim(),
+          businessName: businessName.trim(),
           businessType,
-          description,
-          yearsExperience: Number(yearsExperience),
+          description: description.trim(),
+          yearsExperience: Number(yearsExperience) || 0,
           employeeCount: 1,
-          gstin: gstin || undefined,
-          city,
-          state,
-          pincode,
-          addressLine,
+          gstin: gstin.trim() || undefined,
+          city: city.trim(),
+          state: state.trim(),
+          pincode: pincode.trim(),
+          addressLine: addressLine.trim(),
           serviceAreas: serviceAreas.split(',').map((s) => s.trim()).filter(Boolean),
           workingDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
           initialServices: [
             {
               categoryId: catId,
-              title: serviceTitle,
-              description: serviceDesc,
+              title: serviceTitle.trim(),
+              description: serviceDesc.trim(),
               pricingType: 'STARTING_FROM',
-              basePrice: Number(basePrice),
+              basePrice: Number(basePrice) || 0,
               durationMinutes: 60,
               materialsIncluded: false,
             },
@@ -289,7 +364,19 @@ export const AuthModal: React.FC<Props> = ({ categories, onAuthenticated, onClos
                 </div>
                 <input required maxLength={6} value={otpCode} onChange={(e) => setOtpCode(e.target.value)} placeholder="6-digit Mobile OTP" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
                 <input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password (min 8 chars)" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-                <button type="button" onClick={() => setStep(2)} className="w-full rounded-xl bg-blue-700 py-2.5 text-sm font-semibold text-white">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const err = validateStep1();
+                    if (err) {
+                      setError(err);
+                      return;
+                    }
+                    setError(null);
+                    setStep(2);
+                  }}
+                  className="w-full rounded-xl bg-blue-700 py-2.5 text-sm font-semibold text-white"
+                >
                   Next: Business Profile →
                 </button>
               </>
@@ -309,17 +396,31 @@ export const AuthModal: React.FC<Props> = ({ categories, onAuthenticated, onClos
                   <input type="number" min={0} value={yearsExperience} onChange={(e) => setYearsExperience(Number(e.target.value))} placeholder="Years Exp." className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
                 </div>
                 <input value={gstin} onChange={(e) => setGstin(e.target.value)} placeholder="GSTIN (Optional, e.g. 24AABCS1429B1Z5)" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-                <textarea required value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe your business expertise..." rows={2} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-                <input required value={addressLine} onChange={(e) => setAddressLine(e.target.value)} placeholder="Shop / Office Street Address" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <textarea required value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe your business expertise (min 5 chars)..." rows={2} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                <input required value={addressLine} onChange={(e) => setAddressLine(e.target.value)} placeholder="Shop / Office Street Address (min 5 chars)" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
                 <div className="grid grid-cols-3 gap-2">
                   <input required value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
                   <input required value={state} onChange={(e) => setState(e.target.value)} placeholder="State" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-                  <input required value={pincode} onChange={(e) => setPincode(e.target.value)} placeholder="PIN Code" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+                  <input required value={pincode} onChange={(e) => setPincode(e.target.value)} placeholder="6-digit PIN" className="rounded-xl border border-slate-300 px-3 py-2 text-sm" />
                 </div>
                 <input required value={serviceAreas} onChange={(e) => setServiceAreas(e.target.value)} placeholder="Service Localities (comma-separated)" className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => setStep(1)} className="w-1/3 rounded-xl border border-slate-300 py-2 text-sm font-semibold">← Back</button>
-                  <button type="button" onClick={() => setStep(3)} className="w-2/3 rounded-xl bg-blue-700 py-2 text-sm font-semibold text-white">Next: Add Service →</button>
+                  <button type="button" onClick={() => { setError(null); setStep(1); }} className="w-1/3 rounded-xl border border-slate-300 py-2 text-sm font-semibold">← Back</button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const err = validateStep2();
+                      if (err) {
+                        setError(err);
+                        return;
+                      }
+                      setError(null);
+                      setStep(3);
+                    }}
+                    className="w-2/3 rounded-xl bg-blue-700 py-2 text-sm font-semibold text-white"
+                  >
+                    Next: Add Service →
+                  </button>
                 </div>
               </>
             )}

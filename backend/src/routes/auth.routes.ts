@@ -15,6 +15,14 @@ import { logAudit } from '../services/audit.service';
 const router = Router();
 const indianPhoneRegex = /^\+91[6-9]\d{9}$/;
 
+function normalizeIndianPhone(input: string): string {
+  const cleaned = input.replace(/[\s()-]/g, '').trim();
+  if (/^[6-9]\d{9}$/.test(cleaned)) {
+    return `+91${cleaned}`;
+  }
+  return cleaned;
+}
+
 function signTokens(user: { id: string; role: UserRole; email: string }) {
   const accessToken = jwt.sign(
     { userId: user.id, role: user.role, email: user.email },
@@ -32,7 +40,8 @@ router.post('/otp/send', async (req, res, next) => {
       purpose: z.enum(['REGISTRATION', 'LOGIN', 'PASSWORD_RESET']),
     });
     const { identifier, purpose } = schema.parse(req.body);
-    const result = await issueOtp(identifier.trim(), purpose);
+    const normalizedId = identifier.includes('@') ? identifier.toLowerCase().trim() : normalizeIndianPhone(identifier);
+    const result = await issueOtp(normalizedId, purpose);
     res.json({ success: true, message: 'OTP dispatched successfully', data: result });
   } catch (err) {
     next(err);
@@ -47,7 +56,8 @@ router.post('/otp/verify', async (req, res, next) => {
       code: z.string().length(6),
     });
     const { identifier, purpose, code } = schema.parse(req.body);
-    await verifyOtp(identifier.trim(), purpose, code);
+    const normalizedId = identifier.includes('@') ? identifier.toLowerCase().trim() : normalizeIndianPhone(identifier);
+    await verifyOtp(normalizedId, purpose, code);
     res.json({ success: true, message: 'OTP verified successfully' });
   } catch (err) {
     next(err);
@@ -57,14 +67,17 @@ router.post('/otp/verify', async (req, res, next) => {
 router.post('/register/customer', async (req, res, next) => {
   try {
     const schema = z.object({
-      fullName: z.string().min(2).max(100),
-      email: z.string().email(),
-      phone: z.string().regex(indianPhoneRegex, 'Phone must be a valid Indian number (+91XXXXXXXXXX)'),
+      fullName: z.string().trim().min(2, 'Full name must be at least 2 characters').max(100),
+      email: z.string().trim().email('Please enter a valid email address'),
+      phone: z.preprocess(
+        (v) => (typeof v === 'string' ? normalizeIndianPhone(v) : v),
+        z.string().regex(indianPhoneRegex, 'Phone must be a valid Indian number (+91XXXXXXXXXX)')
+      ),
       password: z.string().min(8, 'Password must be at least 8 characters'),
-      city: z.string().min(2),
-      state: z.string().min(2),
-      pincode: z.string().regex(/^\d{6}$/, 'Invalid 6-digit Indian PIN code'),
-      otpCode: z.string().length(6),
+      city: z.string().trim().min(2, 'City must be at least 2 characters'),
+      state: z.string().trim().min(2, 'State must be at least 2 characters'),
+      pincode: z.string().trim().regex(/^\d{6}$/, 'Invalid 6-digit Indian PIN code'),
+      otpCode: z.string().trim().length(6, 'OTP must be 6 digits'),
     });
 
     const data = schema.parse(req.body);
@@ -141,23 +154,26 @@ router.post('/register/customer', async (req, res, next) => {
 router.post('/register/provider', async (req, res, next) => {
   try {
     const schema = z.object({
-      fullName: z.string().min(2),
-      email: z.string().email(),
-      phone: z.string().regex(indianPhoneRegex, 'Invalid Indian mobile number (+91...)'),
-      password: z.string().min(8),
-      otpCode: z.string().length(6),
-      businessName: z.string().min(2),
-      businessType: z.string().min(2),
-      description: z.string().min(10),
-      yearsExperience: z.number().int().min(0).max(70),
-      employeeCount: z.number().int().min(1).max(5000).default(1),
-      gstin: z.string().optional(),
-      city: z.string().min(2),
-      state: z.string().min(2),
-      pincode: z.string().regex(/^\d{6}$/),
-      addressLine: z.string().min(5),
-      serviceAreas: z.array(z.string()).min(1),
-      maxTravelKm: z.number().int().min(1).max(200).default(15),
+      fullName: z.string().trim().min(2, 'Full name must be at least 2 characters'),
+      email: z.string().trim().email('Please enter a valid business email'),
+      phone: z.preprocess(
+        (v) => (typeof v === 'string' ? normalizeIndianPhone(v) : v),
+        z.string().regex(indianPhoneRegex, 'Invalid Indian mobile number (+91XXXXXXXXXX)')
+      ),
+      password: z.string().min(8, 'Password must be at least 8 characters'),
+      otpCode: z.string().trim().length(6, 'OTP must be 6 digits'),
+      businessName: z.string().trim().min(2, 'Business name must be at least 2 characters'),
+      businessType: z.string().trim().min(2, 'Business type is required'),
+      description: z.string().trim().min(5, 'Business description must be at least 5 characters'),
+      yearsExperience: z.coerce.number().int().min(0).max(70),
+      employeeCount: z.coerce.number().int().min(1).max(5000).default(1),
+      gstin: z.string().trim().optional().or(z.literal('')),
+      city: z.string().trim().min(2, 'City must be at least 2 characters'),
+      state: z.string().trim().min(2, 'State must be at least 2 characters'),
+      pincode: z.string().trim().regex(/^\d{6}$/, 'PIN code must be 6 digits'),
+      addressLine: z.string().trim().min(5, 'Address must be at least 5 characters'),
+      serviceAreas: z.array(z.string().trim().min(1)).min(1, 'At least one service locality is required'),
+      maxTravelKm: z.coerce.number().int().min(1).max(200).default(15),
       workingDays: z.array(z.string()).min(1),
       workingHoursStart: z.string().default('09:00'),
       workingHoursEnd: z.string().default('20:00'),
@@ -166,9 +182,9 @@ router.post('/register/provider', async (req, res, next) => {
       initialServices: z
         .array(
           z.object({
-            categoryId: z.string().uuid(),
-            title: z.string().min(2),
-            description: z.string().min(5),
+            categoryId: z.string().uuid('Please select a valid service category'),
+            title: z.string().trim().min(2, 'Service title must be at least 2 characters'),
+            description: z.string().trim().min(5, 'Service description must be at least 5 characters'),
             pricingType: z.enum([
               'FIXED',
               'STARTING_FROM',
@@ -180,8 +196,8 @@ router.post('/register/provider', async (req, res, next) => {
               'INSPECTION_FEE',
               'CUSTOM_QUOTATION',
             ]),
-            basePrice: z.number().nonnegative(),
-            durationMinutes: z.number().int().positive().default(60),
+            basePrice: z.coerce.number().nonnegative('Starting price must be 0 or higher'),
+            durationMinutes: z.coerce.number().int().positive().default(60),
             materialsIncluded: z.boolean().default(false),
           })
         )
@@ -304,7 +320,7 @@ router.post('/login', async (req, res, next) => {
       password: z.string().min(6),
     });
     const { identifier, password } = schema.parse(req.body);
-    const normalized = identifier.includes('@') ? identifier.toLowerCase().trim() : identifier.trim();
+    const normalized = identifier.includes('@') ? identifier.toLowerCase().trim() : normalizeIndianPhone(identifier);
 
     const user = await prisma.user.findFirst({
       where: { OR: [{ email: normalized }, { phone: normalized }] },
