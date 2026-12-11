@@ -184,21 +184,24 @@ export default function App() {
 
   async function loadAuthenticatedData(currentUser: AuthUser) {
     try {
-      const [bRes, qRes, cRes] = await Promise.all([
+      const [meRes, bRes, qRes, cRes] = await Promise.all([
+        apiRequest<AuthUser>('/auth/me'),
         apiRequest<BookingItem[]>('/bookings'),
         apiRequest<QuotationItem[]>('/bookings/quotations'),
         apiRequest<ConversationItem[]>('/chat/conversations'),
       ]);
+      const freshUser = meRes.data || currentUser;
+      setUser(freshUser);
       setBookings(bRes.data);
       setQuotations(qRes.data);
       setConversations(cRes.data);
 
-      if (currentUser.role === 'PROVIDER') {
+      if (freshUser.role === 'PROVIDER') {
         const mySvcRes = await apiRequest<ProviderServiceItem[]>('/marketplace/provider/my-services');
         setMyServices(mySvcRes.data);
       }
 
-      if (currentUser.role === 'ADMIN' || currentUser.role === 'SUPER_ADMIN') {
+      if (freshUser.role === 'ADMIN' || freshUser.role === 'SUPER_ADMIN') {
         const [ovRes, provRes, healthRes, svcRes, catRes, polRes] = await Promise.all([
           apiRequest('/admin/overview'),
           apiRequest('/admin/providers'),
@@ -267,6 +270,11 @@ export default function App() {
         if (prev.some((m) => m.id === incoming.id)) return prev;
         return [...prev, incoming];
       });
+    });
+
+    socket.on('notification:new', () => {
+      loadAuthenticatedData(user);
+      loadPublicCatalog();
     });
 
     return () => {
@@ -1446,7 +1454,13 @@ export default function App() {
         )}
 
         {activeTab === 'PROVIDER_SERVICES' && user?.role === 'PROVIDER' && (
-          <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <section className="space-y-4">
+            {user.providerProfile && user.providerProfile.approvalStatus !== 'APPROVED' && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+                Business Account Status: <strong>{user.providerProfile.approvalStatus}</strong>. Your business must be approved in Admin Panel before your approved services appear publicly in Marketplace.
+              </div>
+            )}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -1455,7 +1469,10 @@ export default function App() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => loadAuthenticatedData(user)}
+                  onClick={() => {
+                    loadAuthenticatedData(user);
+                    loadPublicCatalog();
+                  }}
                   className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   Refresh
@@ -1648,6 +1665,7 @@ export default function App() {
                   Submit Service for Admin Approval
                 </button>
               </form>
+            </div>
             </div>
           </section>
         )}
@@ -1920,7 +1938,7 @@ export default function App() {
                           {s.title} <span className="text-blue-700">• ₹{s.basePrice}</span>
                         </p>
                         <p className="text-slate-500">
-                          {s.provider?.businessName} ({s.provider?.city}) • Category: {s.category?.name}
+                          {s.provider?.businessName} ({s.provider?.city}) • Provider Status: <strong>{s.provider?.approvalStatus}</strong> • Category: {s.category?.name}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -2098,8 +2116,23 @@ export default function App() {
           categories={categories}
           initialMode={authInitialMode}
           onAuthenticated={(u) => {
+            setErrorBanner(null);
+            setAdminOverview(null);
+            setPendingProviders([]);
+            setAdminServices([]);
+            setMyServices([]);
+            setBookings([]);
+            setQuotations([]);
+            setConversations([]);
             setUser(u);
             loadAuthenticatedData(u);
+            if (u.role === 'ADMIN' || u.role === 'SUPER_ADMIN') {
+              setActiveTab('ADMIN');
+            } else if (u.role === 'PROVIDER') {
+              setActiveTab('PROVIDER_SERVICES');
+            } else {
+              setActiveTab('MARKETPLACE');
+            }
           }}
           onClose={() => setShowAuthModal(false)}
         />
