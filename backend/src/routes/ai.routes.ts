@@ -7,6 +7,105 @@ import { env } from '../config/env';
 
 const router = Router();
 
+interface MarketBenchmark {
+  min: number;
+  max: number;
+  unitLabel?: string;
+  note: string;
+}
+
+// Typical unorganized / outside contractor rates across Indian metro & tier-2 cities (INR)
+const OUTSIDE_MARKET_BENCHMARKS: Record<string, MarketBenchmark> = {
+  plumbing: {
+    min: 450,
+    max: 900,
+    note: 'Local unorganized plumbers typically charge ₹450–₹900 per visit plus unbilled spares.',
+  },
+  electrical: {
+    min: 400,
+    max: 800,
+    note: 'Walk-in electricians typically charge ₹400–₹800 with variable call-out fees.',
+  },
+  'ac-hvac': {
+    min: 750,
+    max: 1600,
+    note: 'Outside AC technicians typically quote ₹750–₹1,600 for servicing/installation.',
+  },
+  'home-cleaning': {
+    min: 3500,
+    max: 5500,
+    note: 'Outside deep-cleaning crews average ₹3,500–₹5,500 for standard 2BHK homes.',
+  },
+  'carpentry-interior': {
+    min: 400,
+    max: 850,
+    note: 'Local carpenters typically quote ₹400–₹850 per repair visit.',
+  },
+  'appliance-repair': {
+    min: 550,
+    max: 1100,
+    note: 'Independent appliance repair visits average ₹550–₹1,100 excluding parts.',
+  },
+  'pest-control': {
+    min: 950,
+    max: 1600,
+    note: 'Outside pest control agencies average ₹950–₹1,600 per treatment.',
+  },
+  'painting-waterproofing': {
+    min: 60,
+    max: 110,
+    unitLabel: 'per sq.ft',
+    note: 'Outside waterproofing contractors average ₹60–₹110 per sq.ft.',
+  },
+};
+
+function buildMarketComparison(params: {
+  categoryName: string;
+  categorySlug?: string;
+  catalogPrices: number[];
+  livePrices: number[];
+}) {
+  const catalogAvg = params.catalogPrices.length
+    ? Math.round(params.catalogPrices.reduce((a, b) => a + b, 0) / params.catalogPrices.length)
+    : 599;
+
+  const bench = params.categorySlug ? OUTSIDE_MARKET_BENCHMARKS[params.categorySlug] : undefined;
+  const outsideMin = bench ? bench.min : Math.round(catalogAvg * 1.15);
+  const outsideMax = bench ? bench.max : Math.round(catalogAvg * 1.55);
+  const outsideAvg = Math.round((outsideMin + outsideMax) / 2);
+
+  const hasLive = params.livePrices.length > 0;
+  const platformAvg = hasLive
+    ? Math.round(params.livePrices.reduce((a, b) => a + b, 0) / params.livePrices.length)
+    : catalogAvg;
+
+  const savingsAmount = outsideAvg - platformAvg;
+  const savingsPercent = outsideAvg > 0 ? Math.round((savingsAmount / outsideAvg) * 100) : 0;
+
+  let verdict: string;
+  if (savingsAmount > 0) {
+    verdict = `${hasLive ? 'Live SevaSetu providers average' : 'SevaSetu benchmark averages'} ₹${platformAvg}, which is ~₹${savingsAmount} (${savingsPercent}%) lower than the outside market average of ₹${outsideAvg}.`;
+  } else if (savingsAmount < 0) {
+    verdict = `Live providers average ₹${platformAvg} vs outside market average ₹${outsideAvg} (includes verified SLA & GST protection).`;
+  } else {
+    verdict = `Matches the outside market average of ₹${outsideAvg}, with verified provider warranty.`;
+  }
+
+  return {
+    categoryName: params.categoryName,
+    unitLabel: bench?.unitLabel || 'per service',
+    outsideMarketMin: outsideMin,
+    outsideMarketMax: outsideMax,
+    outsideMarketAverage: outsideAvg,
+    platformAverage: platformAvg,
+    platformSource: hasLive ? 'live_providers' : 'catalog_benchmark',
+    savingsAmount,
+    savingsPercent,
+    marketNote: bench?.note || `Outside contractors typically charge ₹${outsideMin}–₹${outsideMax} for similar work.`,
+    verdict,
+  };
+}
+
 function getOptionalUser(authHeader?: string): { userId: string; role: UserRole } | null {
   if (!authHeader?.startsWith('Bearer ')) return null;
   try {
@@ -90,7 +189,7 @@ router.post('/assist', async (req, res, next) => {
           provider: { approvalStatus: ProviderApprovalStatus.APPROVED },
         },
         include: {
-          category: { select: { id: true, name: true } },
+          category: { select: { id: true, name: true, slug: true } },
           provider: { select: { id: true, businessName: true, city: true, ratingAvg: true } },
         },
         take: 40,
@@ -134,16 +233,24 @@ router.post('/assist', async (req, res, next) => {
         ratingAvg: Number(x.svc.provider.ratingAvg || 5),
       }));
 
+    const catalogPrices = (topCategory?.services || []).map((s) => Number(s.suggestedPrice)).filter((p) => p > 0);
+    const livePrices = matchedServices.map((s) => s.basePrice).filter((p) => p > 0);
+    const marketComparison = buildMarketComparison({
+      categoryName: topCategory?.name || 'Service Catalog',
+      categorySlug: topCategory?.slug,
+      catalogPrices,
+      livePrices,
+    });
+
     if (mode === 'PROVIDER_DRAFT') {
-      const refPrices = topCategory?.services.map((s) => Number(s.suggestedPrice)).filter((p) => p > 0) || [499];
-      const suggestedBasePrice = refPrices.length
-        ? Math.round(refPrices.reduce((a, b) => a + b, 0) / refPrices.length)
+      const suggestedBasePrice = catalogPrices.length
+        ? Math.round(catalogPrices.reduce((a, b) => a + b, 0) / catalogPrices.length)
         : 499;
       const cleanTitle = prompt.length > 60 ? prompt.slice(0, 60).trim() : prompt.trim();
       const draftDescription = `Professional ${cleanTitle} by trained technicians. Includes full inspection, standard tools, transparent INR pricing, safety check, and post-service cleanup with warranty on workmanship.`;
 
       const llmText = await callExternalLlm(
-        `You are SevaSetu AI for Indian service providers. Category: ${topCategory?.name || 'General'}. User idea: "${prompt}". Write a crisp 2-sentence professional service description with scope, inclusions, and warranty in plain text.`
+        `You are SevaSetu AI for Indian service providers. Category: ${topCategory?.name || 'General'}. Outside market average rate: ₹${marketComparison.outsideMarketAverage} (${marketComparison.outsideMarketMin}-${marketComparison.outsideMarketMax}). User idea: "${prompt}". Write a crisp 2-sentence professional service description with scope, inclusions, and warranty in plain text.`
       );
 
       return res.json({
@@ -153,7 +260,8 @@ router.post('/assist', async (req, res, next) => {
           engine: llmText ? 'llm' : 'sevasetu-smart',
           reply:
             llmText ||
-            `Suggested ${topCategory?.name || 'Service'} listing ready at ₹${suggestedBasePrice} based on SevaSetu catalog benchmarks.`,
+            `Suggested ${topCategory?.name || 'Service'} listing at ₹${suggestedBasePrice} (competitive vs outside market average of ₹${marketComparison.outsideMarketAverage}).`,
+          marketComparison,
           suggestedDraft: {
             categoryId: topCategory?.id || '',
             categoryName: topCategory?.name || '',
@@ -190,7 +298,7 @@ router.post('/assist', async (req, res, next) => {
         pendingServices > 0
           ? `Approve or reject ${pendingServices} pending service catalog item(s) waiting in the queue.`
           : 'Service catalog queue is clear.'
-      }\n3. Monitor top categories (${categories.slice(0, 3).map((c) => c.name).join(', ')}) and tune provider % vs customer fee to balance conversion.`;
+      }\n3. Benchmark pricing against outside market averages (e.g. ${marketComparison.categoryName} outside avg ₹${marketComparison.outsideMarketAverage}) to keep SevaSetu competitive.`;
 
       return res.json({
         success: true,
@@ -198,6 +306,7 @@ router.post('/assist', async (req, res, next) => {
           mode,
           engine: llmText ? 'llm' : 'sevasetu-smart',
           reply: llmText || fallbackReply,
+          marketComparison,
         },
       });
     }
@@ -210,18 +319,18 @@ router.post('/assist', async (req, res, next) => {
 
     const llmPrompt = `You are SevaSetu AI, an Indian home & business services advisor. User request: "${prompt}"${
       city ? ` in ${city}` : ''
-    }. Best matching category: ${topCategory?.name || 'General'} (${catalogBenchmarks || 'standard INR pricing'}). Live matching listings: ${
+    }. Best matching category: ${topCategory?.name || 'General'} (${catalogBenchmarks || 'standard INR pricing'}). Outside market average rate: ₹${marketComparison.outsideMarketAverage} (range ₹${marketComparison.outsideMarketMin}–₹${marketComparison.outsideMarketMax}). Live platform listings: ${
       matchedServices.map((s) => `${s.title} by ${s.businessName} in ${s.city} at ₹${s.basePrice}`).join('; ') || 'none approved yet'
-    }. Reply in 2-3 concise sentences helping the customer choose or request a custom quotation.`;
+    }. Reply in 2-3 concise sentences comparing SevaSetu rates with the outside market average and helping the customer book or request a custom quotation.`;
 
     const llmText = await callExternalLlm(llmPrompt);
     const fallbackReply = matchedServices.length
-      ? `Found ${matchedServices.length} matching service(s) under ${topCategory?.name || 'SevaSetu'}: ${matchedServices
-          .map((s) => `${s.title} (${s.businessName}, ${s.city}) from ₹${s.basePrice}`)
-          .join(' • ')}. You can book directly or click Request Quote for a custom estimate.`
+      ? `Found ${matchedServices.length} live SevaSetu listing(s) under ${topCategory?.name || 'SevaSetu'}: ${matchedServices
+          .map((s) => `${s.title} (${s.businessName}, ${s.city}) at ₹${s.basePrice}`)
+          .join(' • ')}.\n\nMarket Rate Comparison: ${marketComparison.verdict} (${marketComparison.marketNote})`
       : `Best category match: ${topCategory?.name || 'Service Catalog'}${
-          catalogBenchmarks ? ` (typical rates: ${catalogBenchmarks})` : ''
-        }. No approved live providers matched "${prompt}"${city ? ` in ${city}` : ''} yet — try clearing the city filter or request a custom quotation once providers are approved.`;
+          catalogBenchmarks ? ` (SevaSetu benchmark: ${catalogBenchmarks})` : ''
+        }.\n\nMarket Rate Comparison: Outside market rates average ₹${marketComparison.outsideMarketAverage} (₹${marketComparison.outsideMarketMin}–₹${marketComparison.outsideMarketMax}). ${marketComparison.verdict}`;
 
     return res.json({
       success: true,
@@ -232,6 +341,7 @@ router.post('/assist', async (req, res, next) => {
         recommendedCategoryId: topCategory?.id || null,
         recommendedCategoryName: topCategory?.name || null,
         matchedServices,
+        marketComparison,
       },
     });
   } catch (err) {

@@ -390,18 +390,82 @@ router.post('/login', async (req, res, next) => {
   }
 });
 
+router.post('/login/otp', async (req, res, next) => {
+  try {
+    const schema = z.object({
+      identifier: z.string().min(5),
+      otpCode: z.string().trim().length(6, 'OTP must be 6 digits'),
+    });
+    const { identifier, otpCode } = schema.parse(req.body);
+    const normalized = identifier.includes('@') ? identifier.toLowerCase().trim() : normalizeIndianPhone(identifier);
+
+    await verifyOtp(normalized, 'LOGIN', otpCode);
+
+    const user = await prisma.user.findFirst({
+      where: { OR: [{ email: normalized }, { phone: normalized }] },
+      include: {
+        customerProfile: true,
+        providerProfile: true,
+        adminProfile: true,
+      },
+    });
+
+    if (!user) {
+      throw new AppError('No account found for this mobile number or email. Please sign up first.', 404);
+    }
+    if (user.status === AccountStatus.SUSPENDED || user.status === AccountStatus.DEACTIVATED) {
+      throw new AppError('Account suspended or deactivated. Please contact SevaSetu Admin.', 403);
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: new Date() },
+    });
+
+    const { accessToken, rawRefresh } = signTokens(user);
+    await prisma.refreshToken.create({
+      data: {
+        tokenHash: crypto.createHash('sha256').update(rawRefresh).digest('hex'),
+        userId: user.id,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      },
+    });
+
+    res.json({
+      success: true,
+      data: {
+        accessToken,
+        refreshToken: rawRefresh,
+        user: {
+          id: user.id,
+          fullName: user.fullName,
+          email: user.email,
+          phone: user.phone,
+          role: user.role,
+          customerProfile: user.customerProfile,
+          providerProfile: user.providerProfile,
+          adminProfile: user.adminProfile,
+        },
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post('/password/reset', async (req, res, next) => {
   try {
     const schema = z.object({
       identifier: z.string().min(5),
-      otpCode: z.string().length(6),
+      otpCode: z.string().trim().length(6),
       newPassword: z.string().min(8),
     });
     const { identifier, otpCode, newPassword } = schema.parse(req.body);
-    await verifyOtp(identifier.trim(), 'PASSWORD_RESET', otpCode);
+    const normalized = identifier.includes('@') ? identifier.toLowerCase().trim() : normalizeIndianPhone(identifier);
+    await verifyOtp(normalized, 'PASSWORD_RESET', otpCode);
 
     const user = await prisma.user.findFirst({
-      where: { OR: [{ email: identifier.toLowerCase().trim() }, { phone: identifier.trim() }] },
+      where: { OR: [{ email: normalized }, { phone: normalized }] },
     });
     if (!user) throw new AppError('Account not found.', 404);
 

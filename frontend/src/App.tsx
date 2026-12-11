@@ -42,6 +42,7 @@ const SOCKET_ORIGIN = API_BASE.startsWith('http') ? API_BASE.replace(/\/api\/?$/
 export default function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authInitialMode, setAuthInitialMode] = useState<'LOGIN' | 'REGISTER_CUSTOMER' | 'REGISTER_PROVIDER'>('LOGIN');
   const [activeTab, setActiveTab] = useState<
     'MARKETPLACE' | 'BOOKINGS' | 'QUOTATIONS' | 'CHAT' | 'PROVIDER_SERVICES' | 'ADMIN'
   >('MARKETPLACE');
@@ -136,6 +137,19 @@ export default function App() {
     reply: string;
     recommendedCategoryId?: string | null;
     recommendedCategoryName?: string | null;
+    marketComparison?: {
+      categoryName: string;
+      unitLabel: string;
+      outsideMarketMin: number;
+      outsideMarketMax: number;
+      outsideMarketAverage: number;
+      platformAverage: number;
+      platformSource: string;
+      savingsAmount: number;
+      savingsPercent: number;
+      marketNote: string;
+      verdict: string;
+    };
     matchedServices?: Array<{
       id: string;
       title: string;
@@ -710,12 +724,17 @@ export default function App() {
         }),
       });
       const draft = res.data?.suggestedDraft;
+      const mc = res.data?.marketComparison;
       if (draft) {
         if (draft.categoryId) setNewSvcCategory(draft.categoryId);
         if (draft.title && !newSvcTitle.trim()) setNewSvcTitle(draft.title);
         if (draft.description) setNewSvcDesc(draft.description);
         if (draft.suggestedPrice) setNewSvcPrice(draft.suggestedPrice);
-        setStatusBanner('SevaSetu AI drafted your service details and suggested INR pricing!');
+        setStatusBanner(
+          mc
+            ? `AI drafted listing at ₹${draft.suggestedPrice} (Outside market avg: ₹${mc.outsideMarketAverage}, range ₹${mc.outsideMarketMin}–₹${mc.outsideMarketMax}).`
+            : 'SevaSetu AI drafted your service details and suggested INR pricing!'
+        );
       }
     } catch (e: any) {
       setErrorBanner(e.message);
@@ -848,12 +867,26 @@ export default function App() {
                 </button>
               </>
             ) : (
-              <button
-                onClick={() => setShowAuthModal(true)}
-                className="rounded-xl bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 shadow-sm"
-              >
-                Login / Register
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    setAuthInitialMode('LOGIN');
+                    setShowAuthModal(true);
+                  }}
+                  className="rounded-xl bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800 shadow-sm"
+                >
+                  Sign In
+                </button>
+                <button
+                  onClick={() => {
+                    setAuthInitialMode('REGISTER_CUSTOMER');
+                    setShowAuthModal(true);
+                  }}
+                  className="rounded-xl border border-blue-700 px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                >
+                  Register
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -946,8 +979,47 @@ export default function App() {
                 </form>
 
                 {aiResponse && (
-                  <div className="rounded-xl bg-purple-50 p-4 text-xs text-slate-800 space-y-2">
+                  <div className="rounded-xl bg-purple-50 p-4 text-xs text-slate-800 space-y-3">
                     <p className="leading-relaxed whitespace-pre-line">{aiResponse.reply}</p>
+
+                    {aiResponse.marketComparison && (
+                      <div className="rounded-xl border border-purple-200 bg-white p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900">
+                            Market Rate Comparison ({aiResponse.marketComparison.categoryName})
+                          </span>
+                          {aiResponse.marketComparison.savingsAmount > 0 && (
+                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                              Save ~₹{aiResponse.marketComparison.savingsAmount} ({aiResponse.marketComparison.savingsPercent}% vs outside market)
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div className="rounded-lg bg-blue-50 p-2.5">
+                            <p className="text-[11px] font-semibold text-blue-800">
+                              {aiResponse.marketComparison.platformSource === 'live_providers'
+                                ? 'SevaSetu Live Providers Avg'
+                                : 'SevaSetu Platform Benchmark'}
+                            </p>
+                            <p className="text-base font-extrabold text-blue-900">
+                              ₹{aiResponse.marketComparison.platformAverage}{' '}
+                              <span className="text-[11px] font-normal">({aiResponse.marketComparison.unitLabel})</span>
+                            </p>
+                          </div>
+                          <div className="rounded-lg bg-slate-100 p-2.5">
+                            <p className="text-[11px] font-semibold text-slate-700">Outside Market Average</p>
+                            <p className="text-base font-extrabold text-slate-900">
+                              ₹{aiResponse.marketComparison.outsideMarketAverage}{' '}
+                              <span className="text-[11px] font-normal text-slate-600">
+                                (Range ₹{aiResponse.marketComparison.outsideMarketMin}–₹{aiResponse.marketComparison.outsideMarketMax})
+                              </span>
+                            </p>
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-slate-600">{aiResponse.marketComparison.marketNote}</p>
+                      </div>
+                    )}
+
                     {aiResponse.recommendedCategoryId && (
                       <button
                         type="button"
@@ -2024,6 +2096,7 @@ export default function App() {
       {showAuthModal && (
         <AuthModal
           categories={categories}
+          initialMode={authInitialMode}
           onAuthenticated={(u) => {
             setUser(u);
             loadAuthenticatedData(u);

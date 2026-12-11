@@ -1,13 +1,15 @@
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 export function getAccessToken(): string | null {
-  return sessionStorage.getItem('sevasetu_access_token');
+  return localStorage.getItem('sevasetu_access_token') || sessionStorage.getItem('sevasetu_access_token');
 }
 
 export function setAccessToken(token: string | null) {
   if (token) {
+    localStorage.setItem('sevasetu_access_token', token);
     sessionStorage.setItem('sevasetu_access_token', token);
   } else {
+    localStorage.removeItem('sevasetu_access_token');
     sessionStorage.removeItem('sevasetu_access_token');
   }
 }

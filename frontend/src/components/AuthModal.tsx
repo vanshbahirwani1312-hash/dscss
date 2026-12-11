@@ -5,6 +5,7 @@ import { AuthUser, ServiceCategory } from '../types';
 
 interface Props {
   categories: ServiceCategory[];
+  initialMode?: 'LOGIN' | 'REGISTER_CUSTOMER' | 'REGISTER_PROVIDER';
   onAuthenticated: (user: AuthUser) => void;
   onClose: () => void;
 }
@@ -19,8 +20,9 @@ function normalizeIndianPhone(input: string): string {
   return cleaned;
 }
 
-export const AuthModal: React.FC<Props> = ({ categories, onAuthenticated, onClose }) => {
-  const [mode, setMode] = useState<'LOGIN' | 'REGISTER_CUSTOMER' | 'REGISTER_PROVIDER'>('LOGIN');
+export const AuthModal: React.FC<Props> = ({ categories, initialMode = 'LOGIN', onAuthenticated, onClose }) => {
+  const [mode, setMode] = useState<'LOGIN' | 'REGISTER_CUSTOMER' | 'REGISTER_PROVIDER'>(initialMode);
+  const [loginMethod, setLoginMethod] = useState<'PASSWORD' | 'OTP' | 'RESET'>('PASSWORD');
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,6 +30,8 @@ export const AuthModal: React.FC<Props> = ({ categories, onAuthenticated, onClos
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [loginOtp, setLoginOtp] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('+91');
@@ -96,6 +100,78 @@ export const AuthModal: React.FC<Props> = ({ categories, onAuthenticated, onClos
           ? `OTP dispatched to ${normPhone}. (Dev Sandbox OTP: ${res.data.devOtp})`
           : `6-digit OTP sent via SMS to ${normPhone}`
       );
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleSendLoginOtp(purpose: 'LOGIN' | 'PASSWORD_RESET') {
+    setError(null);
+    setInfo(null);
+    const trimmed = identifier.trim();
+    if (trimmed.length < 5) {
+      setError('Enter your registered email or 10-digit Indian mobile number first.');
+      return;
+    }
+    const norm = trimmed.includes('@') ? trimmed.toLowerCase() : normalizeIndianPhone(trimmed);
+    setIdentifier(norm);
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ devOtp?: string }>('/auth/otp/send', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: norm, purpose }),
+      });
+      setInfo(
+        res.data?.devOtp
+          ? `OTP dispatched to ${norm}. (Dev Sandbox OTP: ${res.data.devOtp})`
+          : `6-digit OTP sent to ${norm}`
+      );
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleOtpLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await apiRequest<{ accessToken: string; user: AuthUser }>('/auth/login/otp', {
+        method: 'POST',
+        body: JSON.stringify({ identifier: identifier.trim(), otpCode: loginOtp.trim() }),
+      });
+      setAccessToken(res.data.accessToken);
+      onAuthenticated(res.data.user);
+      onClose();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      await apiRequest('/auth/password/reset', {
+        method: 'POST',
+        body: JSON.stringify({
+          identifier: identifier.trim(),
+          otpCode: loginOtp.trim(),
+          newPassword,
+        }),
+      });
+      setInfo('Password updated! You can now sign in with your new password.');
+      setLoginMethod('PASSWORD');
+      setPassword('');
+      setLoginOtp('');
+      setNewPassword('');
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -283,42 +359,158 @@ export const AuthModal: React.FC<Props> = ({ categories, onAuthenticated, onClos
         )}
 
         {mode === 'LOGIN' && (
-          <form onSubmit={handleLogin} className="mt-4 space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">Email or Indian Mobile (+91...)</label>
-              <div className="relative mt-1">
-                <User className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+          <div className="mt-4 space-y-4">
+            <div className="flex gap-1.5 rounded-lg bg-slate-100 p-1 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => { setLoginMethod('PASSWORD'); setError(null); }}
+                className={`flex-1 rounded-md py-1.5 ${loginMethod === 'PASSWORD' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600'}`}
+              >
+                Password Login
+              </button>
+              <button
+                type="button"
+                onClick={() => { setLoginMethod('OTP'); setError(null); }}
+                className={`flex-1 rounded-md py-1.5 ${loginMethod === 'OTP' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600'}`}
+              >
+                Mobile OTP Login
+              </button>
+              <button
+                type="button"
+                onClick={() => { setLoginMethod('RESET'); setError(null); }}
+                className={`flex-1 rounded-md py-1.5 ${loginMethod === 'RESET' ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600'}`}
+              >
+                Reset Password
+              </button>
+            </div>
+
+            {loginMethod === 'PASSWORD' && (
+              <form onSubmit={handleLogin} className="space-y-4">
+                <p className="text-[11px] text-slate-500">
+                  Existing Customers, Service Partners, and Admins: sign in anytime with your registered email or mobile number.
+                </p>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Email or Indian Mobile (+91 or 10 digits)</label>
+                  <div className="relative mt-1">
+                    <User className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                    <input
+                      required
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder="e.g. user@example.com or 9876543210"
+                      className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Password</label>
+                  <div className="relative mt-1">
+                    <Lock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                    <input
+                      required
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <button
+                  disabled={loading}
+                  type="submit"
+                  className="w-full rounded-xl bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+                >
+                  {loading ? 'Authenticating...' : 'Sign In to Existing Account'}
+                </button>
+              </form>
+            )}
+
+            {loginMethod === 'OTP' && (
+              <form onSubmit={handleOtpLogin} className="space-y-3">
+                <p className="text-[11px] text-slate-500">
+                  Sign back into your existing Customer or Partner account using a 6-digit OTP.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    required
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="Registered Mobile (+91...) or Email"
+                    className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleSendLoginOtp('LOGIN')}
+                    className="rounded-xl bg-orange-500 px-3 py-2 text-xs font-semibold text-white hover:bg-orange-600"
+                  >
+                    Send OTP
+                  </button>
+                </div>
                 <input
                   required
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="e.g. user@example.com or +919876543210"
-                  className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-blue-600 focus:outline-none"
+                  maxLength={6}
+                  value={loginOtp}
+                  onChange={(e) => setLoginOtp(e.target.value)}
+                  placeholder="Enter 6-digit Login OTP"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700">Password</label>
-              <div className="relative mt-1">
-                <Lock className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                <button
+                  disabled={loading}
+                  type="submit"
+                  className="w-full rounded-xl bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+                >
+                  {loading ? 'Verifying OTP...' : 'Sign In with OTP'}
+                </button>
+              </form>
+            )}
+
+            {loginMethod === 'RESET' && (
+              <form onSubmit={handleResetPassword} className="space-y-3">
+                <div className="flex gap-2">
+                  <input
+                    required
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="Registered Mobile (+91...) or Email"
+                    className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleSendLoginOtp('PASSWORD_RESET')}
+                    className="rounded-xl bg-orange-500 px-3 py-2 text-xs font-semibold text-white hover:bg-orange-600"
+                  >
+                    Send OTP
+                  </button>
+                </div>
+                <input
+                  required
+                  maxLength={6}
+                  value={loginOtp}
+                  onChange={(e) => setLoginOtp(e.target.value)}
+                  placeholder="6-digit Reset OTP"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+                />
                 <input
                   required
                   type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full rounded-xl border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-blue-600 focus:outline-none"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New Password (min 8 chars)"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 />
-              </div>
-            </div>
-            <button
-              disabled={loading}
-              type="submit"
-              className="w-full rounded-xl bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
-            >
-              {loading ? 'Authenticating...' : 'Secure Login'}
-            </button>
-          </form>
+                <button
+                  disabled={loading}
+                  type="submit"
+                  className="w-full rounded-xl bg-blue-700 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+                >
+                  {loading ? 'Updating...' : 'Reset Password'}
+                </button>
+              </form>
+            )}
+          </div>
         )}
 
         {mode === 'REGISTER_CUSTOMER' && (
